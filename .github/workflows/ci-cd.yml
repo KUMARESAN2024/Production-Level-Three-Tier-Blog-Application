@@ -1,0 +1,124 @@
+
+name: Blog Application CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+jobs:
+
+  # =================================
+  # JOB 1: SONARQUBE CODE ANALYSIS
+  # =================================
+
+  sonarqube-analysis:
+
+    name: SonarQube Analysis
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # FRONTEND ANALYSIS
+
+      - name: Frontend SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v5
+
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_FRONTEND }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+        with:
+          projectBaseDir: frontend
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+
+      # BACKEND ANALYSIS
+
+      - name: Backend SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v5
+
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_BACKEND }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+        with:
+          projectBaseDir: backend
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+
+  # =================================
+  # JOB 2: DOCKER BUILD
+  # =================================
+
+  docker-build:
+
+    name: Docker Build
+
+    needs: sonarqube-analysis
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Docker Version
+        run: docker --version
+
+      # Add your existing Docker build commands here
+
+  # =================================
+  # JOB 3: ECR PUSH
+  # =================================
+
+  push-to-ecr:
+
+    name: Push Images to ECR
+
+    needs: docker-build
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      # Add your existing AWS authentication
+      # and ECR push steps here
+
+  # =================================
+  # JOB 4: EKS DEPLOYMENT
+  # =================================
+
+  deploy-to-eks:
+
+    name: Deploy to Amazon EKS
+
+    needs: push-to-ecr
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      # Add your existing EKS deployment
+      # and kubectl commands here
