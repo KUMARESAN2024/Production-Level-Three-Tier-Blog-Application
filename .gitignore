@@ -1,0 +1,58 @@
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+logs/
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# React
+frontend/.cache/
+
+# Backend
+backend/uploads/
+
+# Docker
+.docker/
+
+# SonarQube
+.scannerwork/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Kubernetes secrets
+secrets.yaml
+*-secret.yaml
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/
+*.bak
