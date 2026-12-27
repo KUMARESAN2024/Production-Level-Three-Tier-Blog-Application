@@ -1,4 +1,3 @@
-
 # Stage 1: Build React application
 FROM node:26-alpine AS builder
 
@@ -30,17 +29,20 @@ WORKDIR /usr/share/nginx/html
 USER root
 RUN apk update && apk upgrade --no-cache
 
-# Copy Nginx configuration
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Copy Nginx configuration with root ownership
+COPY --chown=0:0 nginx.conf /etc/nginx/conf.d/default.conf
 
-# Copy React build output
-COPY --from=builder --chown=101:101 /app/dist /usr/share/nginx/html
+# Copy React build output with root ownership
+COPY --from=builder --chown=0:0 /app/dist /usr/share/nginx/html
+
+# Make static application files read-only
+RUN chmod -R a-w /usr/share/nginx/html
 
 # Run as non-root user
 USER 101
 
-EXPOSE 8080
+EXPOSE 3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
