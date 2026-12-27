@@ -5,7 +5,7 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
-        skipDefaultCheckout(true)
+        timeout(time: 60, unit: 'MINUTES')
     }
 
     environment {
@@ -27,56 +27,44 @@ pipeline {
 
     stages {
 
-        // 1. CHECKOUT
-
         stage('Checkout') {
             steps {
                 checkout scm
 
                 script {
-                    env.IMAGE_TAG =
-                        "${env.BUILD_NUMBER}-${env.GIT_COMMIT.take(7)}"
+                    def commitHash = sh(
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
 
-                    echo "Building image version: ${env.IMAGE_TAG}"
+                    env.IMAGE_TAG = "${env.BUILD_NUMBER}-${commitHash}"
+
+                    echo "Git commit: ${commitHash}"
+                    echo "Build number: ${env.BUILD_NUMBER}"
+                    echo "Image version: ${env.IMAGE_TAG}"
                 }
             }
         }
-
-        // 2. BUILD AND TEST
 
         stage('Build and Test') {
             steps {
                 sh '''
                     set -eu
 
-                    echo "Building Frontend"
-
+                    echo "Building frontend..."
                     cd frontend
-
-                    node --version
-                    npm --version
-
                     npm ci
                     npm run build
 
-                    echo "Frontend build completed"
-
+                    echo "Building and testing backend..."
                     cd ../backend
-
-                    echo "Installing Backend Dependencies"
-
                     npm ci
-
-                    echo "Running Backend Tests"
-
                     npm test --if-present
 
-                    echo "Build and Test completed"
+                    echo "Build and test completed."
                 '''
             }
         }
-
-        // 3. SONARQUBE FRONTEND ANALYSIS
 
         stage('SonarQube Frontend Analysis') {
             steps {
@@ -84,16 +72,13 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQube') {
-
                         withCredentials([
                             string(
                                 credentialsId: 'sonar-frontend-token',
                                 variable: 'SONAR_TOKEN'
                             )
                         ]) {
-
                             withEnv(["PATH+SONAR=${scannerHome}/bin"]) {
-
                                 sh '''
                                     set -eu
                                     set +x
@@ -104,7 +89,7 @@ pipeline {
                                       -Dsonar.projectKey=blogapp-frontend \
                                       -Dsonar.projectName="Blog App Frontend" \
                                       -Dsonar.sources=. \
-                                      -Dsonar.exclusions="**/node_modules/**,**/dist/**" \
+                                      -Dsonar.exclusions="**/node_modules/**,**/dist/**,**/build/**,**/coverage/**" \
                                       -Dsonar.host.url="$SONAR_HOST_URL" \
                                       -Dsonar.token="$SONAR_TOKEN"
                                 '''
@@ -115,19 +100,13 @@ pipeline {
             }
         }
 
-        // 4. FRONTEND QUALITY GATE
-
         stage('Frontend Quality Gate') {
             steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    waitForQualityGate(
-                        abortPipeline: true
-                    )
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
                 }
             }
         }
-
-        // 5. SONARQUBE BACKEND ANALYSIS
 
         stage('SonarQube Backend Analysis') {
             steps {
@@ -135,16 +114,13 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQube') {
-
                         withCredentials([
                             string(
                                 credentialsId: 'sonar-backend-token',
                                 variable: 'SONAR_TOKEN'
                             )
                         ]) {
-
                             withEnv(["PATH+SONAR=${scannerHome}/bin"]) {
-
                                 sh '''
                                     set -eu
                                     set +x
@@ -155,7 +131,7 @@ pipeline {
                                       -Dsonar.projectKey=blogapp-backend \
                                       -Dsonar.projectName="Blog App Backend" \
                                       -Dsonar.sources=. \
-                                      -Dsonar.exclusions="**/node_modules/**" \
+                                      -Dsonar.exclusions="**/node_modules/**,**/coverage/**" \
                                       -Dsonar.host.url="$SONAR_HOST_URL" \
                                       -Dsonar.token="$SONAR_TOKEN"
                                 '''
@@ -166,216 +142,186 @@ pipeline {
             }
         }
 
-        // 6. BACKEND QUALITY GATE
-
         stage('Backend Quality Gate') {
             steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    waitForQualityGate(
-                        abortPipeline: true
-                    )
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
                 }
             }
         }
-
-        // 7. DOCKER BUILD
 
         stage('Docker Build') {
             steps {
                 sh '''
                     set -eu
 
+                    echo "Building frontend Docker image..."
                     docker build \
-                      -t blog-frontend:${IMAGE_TAG} \
+                      -t ${FRONTEND_REPO}:${IMAGE_TAG} \
                       ./frontend
 
+                    echo "Building backend Docker image..."
                     docker build \
-                      -t blog-backend:${IMAGE_TAG} \
+                      -t ${BACKEND_REPO}:${IMAGE_TAG} \
                       ./backend
 
-                    echo "Docker images built successfully"
-
-                    docker images
+                    echo "Docker images built successfully."
                 '''
             }
         }
-
-        // 8. TRIVY SECURITY SCAN
 
         stage('Trivy Security Scan') {
             steps {
                 sh '''
                     set -eu
 
-                    echo "Scanning Frontend Image"
-
+                    echo "Scanning frontend image..."
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --exit-code ${TRIVY_EXIT_CODE} \
-                      blog-frontend:${IMAGE_TAG}
+                      ${FRONTEND_REPO}:${IMAGE_TAG}
 
-                    echo "Scanning Backend Image"
-
+                    echo "Scanning backend image..."
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --exit-code ${TRIVY_EXIT_CODE} \
-                      blog-backend:${IMAGE_TAG}
+                      ${BACKEND_REPO}:${IMAGE_TAG}
 
-                    echo "Trivy scanning completed"
+                    echo "Security scans completed."
                 '''
             }
         }
-
-        // 9. ECR LOGIN AND PUSH
 
         stage('Push Images to ECR') {
             steps {
                 sh '''
                     set -eu
 
+                    echo "Getting AWS account ID..."
                     ACCOUNT_ID=$(aws sts get-caller-identity \
                       --query Account \
                       --output text)
 
                     ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
-                    echo "Logging into Amazon ECR"
-
+                    echo "Logging in to Amazon ECR..."
                     aws ecr get-login-password \
-                      --region ${AWS_REGION} |
-                    docker login \
+                      --region "${AWS_REGION}" | \
+                      docker login \
                       --username AWS \
-                      --password-stdin ${ECR_REGISTRY}
+                      --password-stdin "${ECR_REGISTRY}"
 
-                    echo "Tagging Frontend Image"
-
+                    echo "Tagging frontend image..."
                     docker tag \
-                      blog-frontend:${IMAGE_TAG} \
+                      ${FRONTEND_REPO}:${IMAGE_TAG} \
                       ${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}
 
-                    echo "Tagging Backend Image"
-
+                    echo "Tagging backend image..."
                     docker tag \
-                      blog-backend:${IMAGE_TAG} \
+                      ${BACKEND_REPO}:${IMAGE_TAG} \
                       ${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}
 
-                    echo "Pushing Frontend Image"
-
+                    echo "Pushing frontend image..."
                     docker push \
                       ${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}
 
-                    echo "Pushing Backend Image"
-
+                    echo "Pushing backend image..."
                     docker push \
                       ${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}
+
+                    echo "ECR image push completed."
                 '''
             }
         }
-
-        // 10. EKS DEPLOYMENT
 
         stage('Deploy to EKS') {
             steps {
                 sh '''
                     set -eu
 
-                    export KUBECONFIG=/var/lib/jenkins/.kube/config
-
                     ACCOUNT_ID=$(aws sts get-caller-identity \
                       --query Account \
                       --output text)
 
                     ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
-                    echo "Updating Frontend Deployment"
+                    echo "Configuring EKS access..."
 
+                    mkdir -p "${WORKSPACE}/.kube"
+
+                    export KUBECONFIG="${WORKSPACE}/.kube/config"
+
+                    aws eks update-kubeconfig \
+                      --region "${AWS_REGION}" \
+                      --name "${EKS_CLUSTER}" \
+                      --kubeconfig "${KUBECONFIG}"
+
+                    echo "Checking Kubernetes access..."
+                    kubectl get nodes
+
+                    echo "Deploying frontend..."
                     kubectl set image \
                       deployment/${FRONTEND_DEPLOYMENT} \
                       ${FRONTEND_CONTAINER}=${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
-                    echo "Updating Backend Deployment"
-
+                    echo "Deploying backend..."
                     kubectl set image \
                       deployment/${BACKEND_DEPLOYMENT} \
                       ${BACKEND_CONTAINER}=${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
+
+                    echo "EKS deployment commands completed."
                 '''
             }
         }
-
-        // 11. DEPLOYMENT VALIDATION
 
         stage('Deployment Validation') {
             steps {
                 sh '''
                     set -eu
 
-                    export KUBECONFIG=/var/lib/jenkins/.kube/config
+                    export KUBECONFIG="${WORKSPACE}/.kube/config"
 
-                    echo "Validating Frontend Rollout"
-
+                    echo "Checking frontend rollout..."
                     kubectl rollout status \
                       deployment/${FRONTEND_DEPLOYMENT} \
                       -n ${K8S_NAMESPACE} \
                       --timeout=300s
 
-                    echo "Validating Backend Rollout"
-
+                    echo "Checking backend rollout..."
                     kubectl rollout status \
                       deployment/${BACKEND_DEPLOYMENT} \
                       -n ${K8S_NAMESPACE} \
                       --timeout=300s
 
-                    echo "Checking Kubernetes Pods"
-
-                    kubectl get pods -n ${K8S_NAMESPACE}
-
-                    echo "Checking Kubernetes Services"
-
-                    kubectl get svc -n ${K8S_NAMESPACE}
-
-                    echo "Checking Deployment Images"
-
-                    kubectl get deployments -n ${K8S_NAMESPACE} \
+                    echo "Checking application pods..."
+                    kubectl get pods \
+                      -n ${K8S_NAMESPACE} \
                       -o wide
 
-                    echo "Deployment validation successful"
+                    echo "Checking application services..."
+                    kubectl get services \
+                      -n ${K8S_NAMESPACE}
+
+                    echo "Deployment validation completed successfully."
                 '''
             }
         }
     }
 
     post {
-
         success {
-            echo '''
-            ==========================================
-                 BLOG APPLICATION CI/CD SUCCESS
-            ==========================================
-            Frontend: Deployed
-            Backend: Deployed
-            SonarQube: Quality Gates Passed
-            Trivy: Security Scan Passed
-            ECR: Images Published
-            EKS: Deployment Validated
-            ==========================================
-            '''
+            echo 'CI/CD Pipeline completed successfully!'
+            echo 'Application deployed and validated on Amazon EKS.'
         }
 
         failure {
-            echo '''
-            ==========================================
-                 BLOG APPLICATION CI/CD FAILED
-            ==========================================
-            Check Jenkins Console Output.
-            Identify the failed stage and resolve it.
-            ==========================================
-            '''
+            echo 'CI/CD Pipeline failed. Check the Console Output for details.'
         }
 
         always {
-            echo "Pipeline execution completed."
+            echo 'Pipeline execution finished.'
         }
     }
 }
