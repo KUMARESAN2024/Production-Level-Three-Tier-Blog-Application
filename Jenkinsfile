@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -51,17 +50,29 @@ pipeline {
                 sh '''
                     set -eu
 
-                    echo "Building frontend..."
+                    echo "Building and testing frontend..."
+
                     cd frontend
+
                     npm ci
+
+                    # Run frontend tests and generate LCOV coverage
+                    npm test -- --run --coverage
+
+                    # Build frontend
                     npm run build
 
-                    echo "Building and testing backend..."
+                    echo "Frontend build and tests completed."
+
                     cd ../backend
+
+                    echo "Installing backend dependencies..."
                     npm ci
+
+                    echo "Running backend tests..."
                     npm test --if-present
 
-                    echo "Build and test completed."
+                    echo "Backend build and tests completed."
                 '''
             }
         }
@@ -90,6 +101,7 @@ pipeline {
                                       -Dsonar.projectName="Blog App Frontend" \
                                       -Dsonar.sources=. \
                                       -Dsonar.exclusions="**/node_modules/**,**/dist/**,**/build/**,**/coverage/**" \
+                                      -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
                                       -Dsonar.host.url="$SONAR_HOST_URL" \
                                       -Dsonar.token="$SONAR_TOKEN"
                                 '''
@@ -156,11 +168,13 @@ pipeline {
                     set -eu
 
                     echo "Building frontend Docker image..."
+
                     docker build \
                       -t ${FRONTEND_REPO}:${IMAGE_TAG} \
                       ./frontend
 
                     echo "Building backend Docker image..."
+
                     docker build \
                       -t ${BACKEND_REPO}:${IMAGE_TAG} \
                       ./backend
@@ -176,12 +190,14 @@ pipeline {
                     set -eu
 
                     echo "Scanning frontend image..."
+
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --exit-code ${TRIVY_EXIT_CODE} \
                       ${FRONTEND_REPO}:${IMAGE_TAG}
 
                     echo "Scanning backend image..."
+
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --exit-code ${TRIVY_EXIT_CODE} \
@@ -198,6 +214,7 @@ pipeline {
                     set -eu
 
                     echo "Getting AWS account ID..."
+
                     ACCOUNT_ID=$(aws sts get-caller-identity \
                       --query Account \
                       --output text)
@@ -205,6 +222,7 @@ pipeline {
                     ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
                     echo "Logging in to Amazon ECR..."
+
                     aws ecr get-login-password \
                       --region "${AWS_REGION}" | \
                       docker login \
@@ -212,20 +230,24 @@ pipeline {
                       --password-stdin "${ECR_REGISTRY}"
 
                     echo "Tagging frontend image..."
+
                     docker tag \
                       ${FRONTEND_REPO}:${IMAGE_TAG} \
                       ${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}
 
                     echo "Tagging backend image..."
+
                     docker tag \
                       ${BACKEND_REPO}:${IMAGE_TAG} \
                       ${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}
 
                     echo "Pushing frontend image..."
+
                     docker push \
                       ${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG}
 
                     echo "Pushing backend image..."
+
                     docker push \
                       ${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG}
 
@@ -257,15 +279,18 @@ pipeline {
                       --kubeconfig "${KUBECONFIG}"
 
                     echo "Checking Kubernetes access..."
+
                     kubectl get nodes
 
                     echo "Deploying frontend..."
+
                     kubectl set image \
                       deployment/${FRONTEND_DEPLOYMENT} \
                       ${FRONTEND_CONTAINER}=${ECR_REGISTRY}/${FRONTEND_REPO}:${IMAGE_TAG} \
                       -n ${K8S_NAMESPACE}
 
                     echo "Deploying backend..."
+
                     kubectl set image \
                       deployment/${BACKEND_DEPLOYMENT} \
                       ${BACKEND_CONTAINER}=${ECR_REGISTRY}/${BACKEND_REPO}:${IMAGE_TAG} \
@@ -284,23 +309,27 @@ pipeline {
                     export KUBECONFIG="${WORKSPACE}/.kube/config"
 
                     echo "Checking frontend rollout..."
+
                     kubectl rollout status \
                       deployment/${FRONTEND_DEPLOYMENT} \
                       -n ${K8S_NAMESPACE} \
                       --timeout=300s
 
                     echo "Checking backend rollout..."
+
                     kubectl rollout status \
                       deployment/${BACKEND_DEPLOYMENT} \
                       -n ${K8S_NAMESPACE} \
                       --timeout=300s
 
                     echo "Checking application pods..."
+
                     kubectl get pods \
                       -n ${K8S_NAMESPACE} \
                       -o wide
 
                     echo "Checking application services..."
+
                     kubectl get services \
                       -n ${K8S_NAMESPACE}
 
