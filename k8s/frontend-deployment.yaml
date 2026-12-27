@@ -1,12 +1,18 @@
-
 apiVersion: apps/v1
 kind: Deployment
+
 metadata:
   name: blog-frontend
   namespace: blogapp
+  labels:
+    app: blog-frontend
 
 spec:
   replicas: 2
+
+  revisionHistoryLimit: 5
+  minReadySeconds: 10
+  progressDeadlineSeconds: 300
 
   selector:
     matchLabels:
@@ -24,13 +30,23 @@ spec:
         app: blog-frontend
 
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: blog-frontend
+
       containers:
         - name: frontend
           image: 922030091905.dkr.ecr.ap-south-1.amazonaws.com/blog-frontend:v1-20261224-141151
+          imagePullPolicy: Always
 
           ports:
-            - containerPort: 3000
-              name: http
+            - name: http
+              containerPort: 3000
+              protocol: TCP
 
           resources:
             requests:
@@ -40,12 +56,22 @@ spec:
               cpu: "500m"
               memory: "512Mi"
 
+          startupProbe:
+            httpGet:
+              path: /
+              port: 3000
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+
           readinessProbe:
             httpGet:
               path: /
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
 
           livenessProbe:
             httpGet:
@@ -53,3 +79,6 @@ spec:
               port: 3000
             initialDelaySeconds: 15
             periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+

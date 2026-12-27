@@ -1,0 +1,28 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+
+metadata:
+  name: blog-backend-pdb
+  namespace: blogapp
+
+spec:
+  minAvailable: 1
+
+  selector:
+    matchLabels:
+      app: blog-backend
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+
+metadata:
+  name: blog-frontend-pdb
+  namespace: blogapp
+
+spec:
+  minAvailable: 1
+
+  selector:
+    matchLabels:
+      app: blog-frontend

@@ -1,5 +1,7 @@
+
 apiVersion: apps/v1
 kind: Deployment
+
 metadata:
   name: blog-backend
   namespace: blogapp
@@ -8,6 +10,10 @@ metadata:
 
 spec:
   replicas: 2
+
+  revisionHistoryLimit: 5
+  minReadySeconds: 10
+  progressDeadlineSeconds: 300
 
   selector:
     matchLabels:
@@ -25,11 +31,17 @@ spec:
         app: blog-backend
 
     spec:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: blog-backend
+
       containers:
         - name: backend
-
           image: 922030091905.dkr.ecr.ap-south-1.amazonaws.com/blog-backend:v1-20261224-141151
-
           imagePullPolicy: Always
 
           ports:
@@ -50,6 +62,13 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+
+          startupProbe:
+            tcpSocket:
+              port: 5000
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 5
 
           readinessProbe:
             tcpSocket:
