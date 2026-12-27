@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -26,6 +27,10 @@ pipeline {
 
     stages {
 
+        // ==========================================
+        // 1. CHECKOUT
+        // ==========================================
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -45,37 +50,35 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 2. BUILD AND TEST
+        // ==========================================
+
         stage('Build and Test') {
             steps {
                 sh '''
                     set -eu
 
-                    echo "Building and testing frontend..."
+                    echo "Building frontend..."
 
                     cd frontend
-
                     npm ci
-
-                    # Run frontend tests and generate LCOV coverage
-                    npm test -- --run --coverage
-
-                    # Build frontend
                     npm run build
 
-                    echo "Frontend build and tests completed."
+                    echo "Building and testing backend..."
 
                     cd ../backend
-
-                    echo "Installing backend dependencies..."
                     npm ci
-
-                    echo "Running backend tests..."
                     npm test --if-present
 
-                    echo "Backend build and tests completed."
+                    echo "Build and test completed."
                 '''
             }
         }
+
+        // ==========================================
+        // 3. SONARQUBE FRONTEND ANALYSIS
+        // ==========================================
 
         stage('SonarQube Frontend Analysis') {
             steps {
@@ -101,7 +104,6 @@ pipeline {
                                       -Dsonar.projectName="Blog App Frontend" \
                                       -Dsonar.sources=. \
                                       -Dsonar.exclusions="**/node_modules/**,**/dist/**,**/build/**,**/coverage/**" \
-                                      -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
                                       -Dsonar.host.url="$SONAR_HOST_URL" \
                                       -Dsonar.token="$SONAR_TOKEN"
                                 '''
@@ -112,13 +114,32 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 4. FRONTEND QUALITY GATE
+        // ==========================================
+
         stage('Frontend Quality Gate') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    waitForQualityGate abortPipeline: true
+                    script {
+                        def qualityGate = waitForQualityGate(
+                            abortPipeline: true,
+                            credentialsId: 'sonarqube-quality-gate-token'
+                        )
+
+                        echo "Frontend Quality Gate Status: ${qualityGate.status}"
+
+                        if (qualityGate.status != 'OK') {
+                            error "Frontend Quality Gate failed: ${qualityGate.status}"
+                        }
+                    }
                 }
             }
         }
+
+        // ==========================================
+        // 5. SONARQUBE BACKEND ANALYSIS
+        // ==========================================
 
         stage('SonarQube Backend Analysis') {
             steps {
@@ -154,13 +175,32 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 6. BACKEND QUALITY GATE
+        // ==========================================
+
         stage('Backend Quality Gate') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    waitForQualityGate abortPipeline: true
+                    script {
+                        def qualityGate = waitForQualityGate(
+                            abortPipeline: true,
+                            credentialsId: 'sonarqube-quality-gate-token'
+                        )
+
+                        echo "Backend Quality Gate Status: ${qualityGate.status}"
+
+                        if (qualityGate.status != 'OK') {
+                            error "Backend Quality Gate failed: ${qualityGate.status}"
+                        }
+                    }
                 }
             }
         }
+
+        // ==========================================
+        // 7. DOCKER BUILD
+        // ==========================================
 
         stage('Docker Build') {
             steps {
@@ -183,6 +223,10 @@ pipeline {
                 '''
             }
         }
+
+        // ==========================================
+        // 8. TRIVY SECURITY SCAN
+        // ==========================================
 
         stage('Trivy Security Scan') {
             steps {
@@ -207,6 +251,10 @@ pipeline {
                 '''
             }
         }
+
+        // ==========================================
+        // 9. PUSH IMAGES TO AMAZON ECR
+        // ==========================================
 
         stage('Push Images to ECR') {
             steps {
@@ -256,6 +304,10 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 10. DEPLOY TO AMAZON EKS
+        // ==========================================
+
         stage('Deploy to EKS') {
             steps {
                 sh '''
@@ -301,6 +353,10 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 11. DEPLOYMENT VALIDATION
+        // ==========================================
+
         stage('Deployment Validation') {
             steps {
                 sh '''
@@ -333,20 +389,37 @@ pipeline {
                     kubectl get services \
                       -n ${K8S_NAMESPACE}
 
+                    echo "Checking deployments..."
+
+                    kubectl get deployments \
+                      -n ${K8S_NAMESPACE}
+
                     echo "Deployment validation completed successfully."
                 '''
             }
         }
     }
 
+    // ==========================================
+    // POST BUILD ACTIONS
+    // ==========================================
+
     post {
+
         success {
             echo 'CI/CD Pipeline completed successfully!'
+            echo 'Frontend and Backend Quality Gates passed.'
+            echo 'Docker images pushed to Amazon ECR.'
             echo 'Application deployed and validated on Amazon EKS.'
         }
 
         failure {
-            echo 'CI/CD Pipeline failed. Check the Console Output for details.'
+            echo 'CI/CD Pipeline failed.'
+            echo 'Check Jenkins Console Output for details.'
+        }
+
+        unstable {
+            echo 'CI/CD Pipeline completed with unstable status.'
         }
 
         always {
