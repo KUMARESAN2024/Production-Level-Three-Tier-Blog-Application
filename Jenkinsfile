@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -18,9 +17,6 @@ pipeline {
 
         FRONTEND_DEPLOYMENT = 'blog-frontend'
         BACKEND_DEPLOYMENT = 'blog-backend'
-
-        FRONTEND_CONTAINER = 'blog-frontend'
-        BACKEND_CONTAINER = 'blog-backend'
 
         TRIVY_EXIT_CODE = '1'
     }
@@ -261,8 +257,6 @@ pipeline {
                 sh '''
                     set -eu
 
-                    echo "Getting AWS account ID..."
-
                     ACCOUNT_ID=$(aws sts get-caller-identity \
                       --query Account \
                       --output text)
@@ -319,11 +313,11 @@ pipeline {
 
                     ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 
-                    echo "Configuring EKS access..."
+                    export KUBECONFIG="${WORKSPACE}/.kube/config"
 
                     mkdir -p "${WORKSPACE}/.kube"
 
-                    export KUBECONFIG="${WORKSPACE}/.kube/config"
+                    echo "Configuring EKS access..."
 
                     aws eks update-kubeconfig \
                       --region "${AWS_REGION}" \
@@ -333,6 +327,38 @@ pipeline {
                     echo "Checking Kubernetes access..."
 
                     kubectl get nodes
+
+                    echo "Checking namespace..."
+
+                    kubectl get namespace "${K8S_NAMESPACE}"
+
+                    echo "Detecting frontend container name..."
+
+                    FRONTEND_CONTAINER=$(kubectl get deployment \
+                      "${FRONTEND_DEPLOYMENT}" \
+                      -n "${K8S_NAMESPACE}" \
+                      -o jsonpath='{.spec.template.spec.containers[0].name}')
+
+                    if [ -z "${FRONTEND_CONTAINER}" ]; then
+                        echo "ERROR: Frontend container name not found."
+                        exit 1
+                    fi
+
+                    echo "Frontend container: ${FRONTEND_CONTAINER}"
+
+                    echo "Detecting backend container name..."
+
+                    BACKEND_CONTAINER=$(kubectl get deployment \
+                      "${BACKEND_DEPLOYMENT}" \
+                      -n "${K8S_NAMESPACE}" \
+                      -o jsonpath='{.spec.template.spec.containers[0].name}')
+
+                    if [ -z "${BACKEND_CONTAINER}" ]; then
+                        echo "ERROR: Backend container name not found."
+                        exit 1
+                    fi
+
+                    echo "Backend container: ${BACKEND_CONTAINER}"
 
                     echo "Deploying frontend..."
 
