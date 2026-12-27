@@ -46,25 +46,30 @@ pipeline {
             }
         }
 
-        stage('Build and Test') {
-            steps {
-                sh '''
-                    set -eu
 
-                    echo "Building frontend..."
-                    cd frontend
-                    npm ci
-                    npm run build
+stage('Build and Test') {
+    steps {
+        sh '''
+            set -eu
 
-                    echo "Building and testing backend..."
-                    cd ../backend
-                    npm ci
-                    npm test --if-present
+            echo "Building frontend..."
+            cd frontend
 
-                    echo "Build and test completed."
-                '''
-            }
-        }
+            npm ci
+            npm run lint
+            npm run test:coverage
+            npm run build
+
+            echo "Building and testing backend..."
+            cd ../backend
+
+            npm ci
+            npm test --if-present
+
+            echo "Build and test completed."
+        '''
+    }
+}
 
         stage('SonarQube Frontend Analysis') {
             steps {
