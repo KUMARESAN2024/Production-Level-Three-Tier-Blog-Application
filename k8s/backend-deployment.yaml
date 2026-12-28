@@ -10,7 +10,6 @@ metadata:
 
 spec:
   replicas: 2
-
   revisionHistoryLimit: 5
   minReadySeconds: 10
   progressDeadlineSeconds: 300
@@ -43,6 +42,17 @@ spec:
         - name: backend
           image: 922030091905.dkr.ecr.ap-south-1.amazonaws.com/blog-backend:v1-20261224-141151
           imagePullPolicy: Always
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
 
           ports:
             - name: backend-port

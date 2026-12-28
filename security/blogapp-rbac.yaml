@@ -1,0 +1,37 @@
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: blogapp-viewer
+  namespace: blogapp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: blogapp-viewer
+  namespace: blogapp
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - services
+      - configmaps
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: blogapp-viewer-binding
+  namespace: blogapp
+subjects:
+  - kind: ServiceAccount
+    name: blogapp-viewer
+    namespace: blogapp
+roleRef:
+  kind: Role
+  name: blogapp-viewer
+  apiGroup: rbac.authorization.k8s.io
