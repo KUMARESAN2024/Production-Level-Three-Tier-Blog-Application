@@ -2,10 +2,10 @@
 const mysql = require('mysql2/promise');
 
 const pool = mysql.createPool({
-  host: process.env.DB_HOST || 'blogapp.cpukm8ci0ey5.ap-south-1.rds.amazonaws.com',
-  port: Number(process.env.DB_PORT) || 3306,
-  user: process.env.DB_USER || 'blogadmin',
-  password: process.env.DB_PASSWORD || 'Admin!1234',
+  host: process.env.DB_HOST || 'mysql-service',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'bloguser',
+  password: process.env.DB_PASSWORD || 'changeme',
   database: process.env.DB_NAME || 'blogdb',
 
   waitForConnections: true,
@@ -13,13 +13,13 @@ const pool = mysql.createPool({
   queueLimit: 0,
   namedPlaceholders: true,
 
-  // MySQL 8 authentication compatibility
+  ssl: false,
+  enableKeepAlive: true,
   allowPublicKeyRetrieval: true,
 });
 
 async function checkDbConnection() {
   const conn = await pool.getConnection();
-
   try {
     await conn.ping();
     return true;
